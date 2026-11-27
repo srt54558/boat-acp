@@ -124,10 +124,11 @@ keys, owner passwords, pinned sandboxes, and private runners.
 
 Boat access tokens and downstream MCP sessions are held only in process memory.
 The server discards Boat refresh tokens. Public OAuth client IDs and callback
-metadata can persist. Downstream client secrets, if requested by a client,
-live only in memory. Reconnect when sessions expire or the service restarts.
-Existing clients registered against the retired owner-only setup need a fresh
-registration. `scripts/verify-hosted.py` is for legacy owner-only deployments.
+metadata survive restarts. Public registrations use PKCE without a client
+secret. Sign in again when a session expires or the service restarts.
+If a connection was created before persistent public registration and reports
+`invalid_client`, remove and re-add it once to get a new client ID.
+`scripts/verify-hosted.py` is for legacy owner-only deployments.
 
 In Claude, add the URL under **Customize → Connectors → Add → Custom → Web**.
 Select **Sign in now** and **Register automatically**, then sign in to Boat.

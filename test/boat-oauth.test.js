@@ -57,22 +57,35 @@ test('public Boat OAuth isolates jobs and retains no credentials on disk', async
     oauth: { issuer, resource, boatClientId: 'boatapp_example' },
     boat: { name: 'Boat', provider: 'opencode', ttlSeconds: 900 },
   };
-  const { server, stop } = startServer(config, { identity });
-  t.after(stop);
-  await once(server, 'listening');
-  const origin = `http://127.0.0.1:${server.address().port}`;
-  const send = (path, options = {}) => fetch(origin + path, { redirect: 'manual', ...options });
-  const register = redirectUri => send('/register', {
+  let active = startServer(config, { identity });
+  t.after(() => active.stop());
+  await once(active.server, 'listening');
+  const send = (path, options = {}) => fetch(`http://127.0.0.1:${active.server.address().port}` + path, { redirect: 'manual', ...options });
+  const register = (redirectUri, method = 'none') => send('/register', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ redirect_uris: [redirectUri], token_endpoint_auth_method: 'none' }),
+    body: JSON.stringify({ redirect_uris: [redirectUri], token_endpoint_auth_method: method }),
   });
   assert.equal((await register('https://claude.ai/api/mcp/auth_callback/extra')).status, 400);
   assert.equal((await register('https://claude.ai/api/mcp/auth_callback?redirect=https://example.test')).status, 400);
 
-  async function login(name, callback) {
-    const registration = await register(callback);
+  async function registerClient(callback, method) {
+    const registration = await register(callback, method);
     assert.equal(registration.status, 201);
     const client = await registration.json();
+    assert.equal(client.token_endpoint_auth_method, 'none');
+    assert.equal(Object.hasOwn(client, 'client_secret'), false);
+    return client;
+  }
+  const chatgpt = await registerClient(chatgptCallback, 'client_secret_post');
+  const claude = await registerClient(claudeCallback, 'none');
+  await active.stop();
+  active = startServer(config, { identity });
+  await once(active.server, 'listening');
+  const metadata = await (await send('/.well-known/oauth-authorization-server')).json();
+  assert.deepEqual(metadata.token_endpoint_auth_methods_supported, ['none']);
+
+  async function login(name, client) {
+    const [callback] = client.redirect_uris;
     const verifier = 'v'.repeat(43);
     const params = new URLSearchParams({
       response_type: 'code', client_id: client.client_id, redirect_uri: callback, scope: 'jobs',
@@ -117,8 +130,8 @@ test('public Boat OAuth isolates jobs and retains no credentials on disk', async
   }
   const call = (token, name, args = {}) => rpc(token, 'tools/call', { name, arguments: args });
 
-  const first = await login('one', chatgptCallback);
-  const second = await login('two', claudeCallback);
+  const first = await login('one', chatgpt);
+  const second = await login('two', claude);
   const { tools } = await rpc(first, 'tools/list', {});
   assert.equal(tools.length, 15);
   assert.ok(tools.every(tool => tool.description && tool.inputSchema.type === 'object'));
@@ -152,8 +165,9 @@ test('public Boat OAuth isolates jobs and retains no credentials on disk', async
 
   const db = new DatabaseSync(join(dir, 'jobs.sqlite'));
   assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name='oauth_tokens'").get().n, 0);
-  const registered = db.prepare('SELECT record FROM oauth_public_clients').get().record;
-  assert.equal(registered.includes('client_secret'), false);
+  for (const { record } of db.prepare('SELECT record FROM oauth_public_clients').all()) {
+    assert.equal(Object.hasOwn(JSON.parse(record), 'client_secret'), false);
+  }
   const records = JSON.stringify(db.prepare('SELECT record FROM jobs').all());
   for (const secret of [first, second, 'upstream-secret-one', 'refresh-discarded']) assert.equal(records.includes(secret), false);
   db.close();

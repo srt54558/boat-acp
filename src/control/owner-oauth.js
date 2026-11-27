@@ -17,7 +17,7 @@ export function ownerOAuth(config, db, identity = config.boatClientId ? boatIden
   const pending = new Map();
   const codes = new Map();
   const sessions = new Map();
-  const transientClients = new Map();
+  const clientTable = identity ? 'oauth_public_clients' : 'oauth_clients';
   if (identity) db.exec(`CREATE TABLE IF NOT EXISTS oauth_public_clients (id TEXT PRIMARY KEY, record TEXT NOT NULL)`);
   else db.exec(`
     CREATE TABLE IF NOT EXISTS oauth_clients (id TEXT PRIMARY KEY, record TEXT NOT NULL);
@@ -41,32 +41,30 @@ export function ownerOAuth(config, db, identity = config.boatClientId ? boatIden
   const provider = {
     clientsStore: {
       getClient(id) {
-        collect(transientClients);
-        if (transientClients.has(id)) return transientClients.get(id).client;
-        const table = identity ? 'oauth_public_clients' : 'oauth_clients';
-        const row = db.prepare(`SELECT record FROM ${table} WHERE id=?`).get(id);
+        const row = db.prepare(`SELECT record FROM ${clientTable} WHERE id=?`).get(id);
         return row ? JSON.parse(row.record) : undefined;
       },
       registerClient(client) {
+        const methods = identity ? ['none', 'client_secret_post', 'client_secret_basic'] : ['none', 'client_secret_post'];
         if (!client.redirect_uris.length || client.redirect_uris.length > 4 || !client.redirect_uris.every(allowedRedirect) ||
-            !['none', 'client_secret_post'].includes(client.token_endpoint_auth_method ?? 'client_secret_post')) {
+            !methods.includes(client.token_endpoint_auth_method ?? 'client_secret_post')) {
           throw new InvalidClientMetadataError('Use an approved OAuth callback and client authentication method');
         }
-        const table = identity ? 'oauth_public_clients' : 'oauth_clients';
-        collect(transientClients);
-        if (db.prepare(`SELECT count(*) AS count FROM ${table}`).get().count + transientClients.size >= (identity ? 1000 : 64)) {
-          throw new InvalidClientMetadataError('This private pilot reached its client registration limit');
+        if (db.prepare(`SELECT count(*) AS count FROM ${clientTable}`).get().count >= (identity ? 1000 : 64)) {
+          throw new InvalidClientMetadataError('This server reached its client registration limit');
         }
         const created = { ...client, client_id: randomUUID(), client_id_issued_at: Math.floor(Date.now() / 1000) };
-        if ((created.token_endpoint_auth_method ?? 'client_secret_post') !== 'none') {
+        if (identity) {
+          // The SDK can prepopulate a secret for a client's requested method.
+          // Register it as a public client and require PKCE on the code flow.
+          created.token_endpoint_auth_method = 'none';
+          delete created.client_secret;
+          delete created.client_secret_expires_at;
+        } else if ((created.token_endpoint_auth_method ?? 'client_secret_post') !== 'none') {
           created.client_secret = opaque();
           created.client_secret_expires_at = 0;
         }
-        if (identity && created.client_secret) {
-          transientClients.set(created.client_id, { client: created, expires: Date.now() + 86_400_000 });
-        } else {
-          db.prepare(`INSERT INTO ${table} VALUES (?,?)`).run(created.client_id, JSON.stringify(created));
-        }
+        db.prepare(`INSERT INTO ${clientTable} VALUES (?,?)`).run(created.client_id, JSON.stringify(created));
         return created;
       },
     },
@@ -183,7 +181,10 @@ export function ownerOAuth(config, db, identity = config.boatClientId ? boatIden
     provider, issuerUrl: new URL(issuer), resourceServerUrl: new URL(resource), scopesSupported: ['jobs'],
   };
   app.get('/.well-known/oauth-authorization-server', (_req, res) => {
-    res.json({ ...createOAuthMetadata(authOptions), grant_types_supported: ['authorization_code'] });
+    res.json({
+      ...createOAuthMetadata(authOptions), grant_types_supported: ['authorization_code'],
+      ...(identity ? { token_endpoint_auth_methods_supported: ['none'], revocation_endpoint_auth_methods_supported: ['none'] } : {}),
+    });
   });
   app.use(mcpAuthRouter(authOptions));
   return {
@@ -196,6 +197,6 @@ export function ownerOAuth(config, db, identity = config.boatClientId ? boatIden
         return identity ? sessions.get(digest(token)) : result;
       } catch { return null; }
     },
-    purge: () => { collect(codes); collect(sessions); collect(transientClients); },
+    purge: () => { collect(codes); collect(sessions); },
   };
 }
