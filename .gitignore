@@ -1,0 +1,5 @@
+node_modules/
+.boat/
+__pycache__/
+.env*
+.control/

@@ -1,0 +1,9 @@
+{
+  "machineId": "mac",
+  "server": "http://127.0.0.1:4137",
+  "projects": [
+    { "id": "demo", "name": "Demo", "root": "/absolute/path/to/approved/project" }
+  ],
+  "codex": "codex",
+  "turnTimeoutSeconds": 900
+}

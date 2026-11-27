@@ -1,0 +1,19 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "boat-machines",
+  "version": "0.1.0",
+  "description": "Delegate jobs to enrolled computers or isolated Boat sandboxes and retrieve their results.",
+  "author": { "name": "Boat Machines" },
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Boat Machines",
+        "shortDescription": "Delegate work to machines",
+        "longDescription": "Find authorized workspaces, assign jobs to enrolled computers or Boat sandboxes, and follow progress and artifacts from ChatGPT.",
+        "developerName": "Boat Machines",
+        "category": "Productivity",
+        "defaultPrompt": "Show my machines and the projects they can work on."
+      }
+    }
+  }
+}

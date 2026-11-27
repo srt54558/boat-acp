@@ -1,0 +1,25 @@
+{
+  "name": "boat-acp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "boat-acp": "./src/cli.js"
+  },
+  "scripts": {
+    "test": "node --test",
+    "mcp": "node src/control/server.js",
+    "runner": "node src/control/runner.js",
+    "plugin:package": "node src/control/package-plugin.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "@boatdev/sdk": "1.13.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "express": "5.3.0",
+    "jose": "6.2.18",
+    "zod": "4.6.7"
+  }
+}

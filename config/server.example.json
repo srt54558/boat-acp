@@ -1,0 +1,6 @@
+{
+  "machines": [
+    { "id": "mac", "name": "Mac", "tokenEnv": "MACHINE_MCP_MAC_TOKEN" }
+  ],
+  "boat": { "name": "Boat cloud", "provider": "opencode", "ttlSeconds": 900 }
+}
